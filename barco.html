@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pesca en alta mar</title>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Henny+Penny&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #328bdd;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        display: block;
+      }
+      /* altura de la web: el scroll solo sirve para subir y bajar */
+      #recorrido {
+        height: 800vh; /* portada + una pantalla por personaje */
+      }
+      h1 {
+        position: absolute;
+        top: 50vh;
+        left: 0;
+        right: 0;
+        margin: 0;
+        padding: 0 4vw;
+        transform: translateY(-50%);
+        text-align: center;
+        pointer-events: none;
+        line-height: 1.1;
+        font-family: "Henny Penny", cursive;
+        font-weight: normal;
+        font-size: clamp(40px, 9vw, 130px);
+        /* olas dentro de las letras: suben hasta llenarlas y no dejan de moverse */
+        background-color: transparent;
+        background-image:
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 200' preserveAspectRatio='none'%3E%3Cpath fill='%239fd2ff' d='M0 15Q30-11 60 15T120 15V200H0Z'/%3E%3C/svg%3E"),
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 200' preserveAspectRatio='none'%3E%3Cpath fill='%23a8f0e6' d='M0 15Q30-11 60 15T120 15V200H0Z'/%3E%3C/svg%3E"),
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 200' preserveAspectRatio='none'%3E%3Cpath fill='%23f2e6d8' d='M0 15Q30-11 60 15T120 15V200H0Z'/%3E%3C/svg%3E");
+        background-repeat: repeat-x;
+        background-size: 1.4em 200%, 2em 200%, 1.7em 200%;
+        background-position-x: 0, 0, 0;
+        background-position-y: -100%, -100%, -100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation:
+          fluir 3.8s linear infinite,
+          subir 3.8s ease-out forwards;
+      }
+      @keyframes fluir {
+        to {
+          background-position-x: 1.4em, -2em, 1.7em;
+        }
+      }
+      @keyframes subir {
+        to {
+          background-position-y: -55%, -32%, 28%;
+        }
+      }
+      /* capas: titulo < barco (lienzo) */
+      canvas {
+        z-index: 1;
+        pointer-events: none;
+      }
+      h1 {
+        z-index: 0; /* por debajo del lienzo: el barco navega encima */
+        /* el titulo llena la primera pantalla, en dos lineas */
+        top: 0;
+        height: 100vh;
+        padding: 0;
+        transform: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        font-size: min(13vw, 24vh);
+        text-rendering: geometricPrecision;
+        line-height: 1.2;
+      }
+      /* cursor con forma de ancla: el punto activo esta en el centro */
+      html,
+      body {
+        cursor:
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='-1 -1 34 34' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg stroke='%230e3358' stroke-width='5'%3E%3Ccircle cx='16' cy='7' r='3.5'/%3E%3Cpath d='M16 11V28 M10 15H22 M5 19Q6 28 16 28T27 19 M2 22L5 18L9 21 M23 21L27 18L30 22'/%3E%3C/g%3E%3Cg stroke='%23f2e6d8' stroke-width='2.4'%3E%3Ccircle cx='16' cy='7' r='3.5'/%3E%3Cpath d='M16 11V28 M10 15H22 M5 19Q6 28 16 28T27 19 M2 22L5 18L9 21 M23 21L27 18L30 22'/%3E%3C/g%3E%3C/svg%3E") 14 14,
+          auto;
+      }
+      /* el mar de cuadrados va en su propio lienzo, por detras del titulo y del barco */
+      body {
+        background: transparent;
+      }
+      #fondo {
+        z-index: -1;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="fondo" aria-hidden="true"></canvas>
+    <canvas
+      id="mar"
+      aria-label="Barco animado: navega hacia el cursor"
+    ></canvas>
+    <h1>PESCA EN<br />ALTA MAR</h1>
+    <div id="recorrido"></div>
+    <script>
+      const CENTRO = { x: 450, y: 465 }; // centro del barco dentro de la capa
+      const lienzo = document.getElementById("mar");
+      const ctx = lienzo.getContext("2d");
+      const cargar = (nombre, total) =>
+        Array.from({ length: total }, (_, i) =>
+          Object.assign(new Image(), { src: `capas_barco/${nombre}${i}.png` }),
+        );
+      const humo = cargar("humo", 15),
+        navega = cargar("navega", 13),
+        barco = cargar("barco", 1)[0];
+
+      const nave = { x: innerWidth * 0.25, y: innerHeight * 0.7, angulo: 0 };
+      let cursor = null,
+        antes = null,
+        navegando = false, // false = parado en el cursor
+        reloj = 0, // tiempo de las olas: solo avanza mientras navega
+        estela = 0; // 1 = se ve la estela azul, 0 = oculta
+
+      function ajustar() {
+        const d = window.devicePixelRatio || 1;
+        lienzo.width = innerWidth * d;
+        lienzo.height = innerHeight * d;
+        lienzo.style.width = innerWidth + "px";
+        lienzo.style.height = innerHeight + "px";
+        ctx.setTransform(d, 0, 0, d, 0, 0);
+        nave.x = Math.min(nave.x, innerWidth);
+        nave.y = Math.min(nave.y, document.documentElement.scrollHeight);
+      }
+      addEventListener("resize", ajustar);
+      addEventListener(
+        "pointermove",
+        (e) => (cursor = { x: e.clientX, y: e.clientY }),
+      );
+
+      // el barco gira hacia el cursor y avanza por donde apunta la proa, con inercia
+      let velocidad = 0;
+
+      function mover(dt) {
+        let meta = 0;
+        if (cursor) {
+          const dx = cursor.x - nave.x,
+            dy = cursor.y + scrollY - nave.y,
+            lejos = Math.hypot(dx, dy);
+          if (lejos < 25) navegando = false;
+          else if (lejos > 60) navegando = true;
+          if (navegando) {
+            const destino = Math.atan2(dx, -dy);
+            const resto = Math.atan2(
+              Math.sin(destino - nave.angulo),
+              Math.cos(destino - nave.angulo),
+            );
+            nave.angulo += resto * (1 - Math.exp(-2.5 * dt));
+            meta = Math.min(260, lejos * 1.2) * Math.max(0.1, Math.cos(resto));
+          }
+        }
+        // acelera y frena poco a poco
+        velocidad += (meta - velocidad) * (1 - Math.exp(-3 * dt));
+        nave.x += Math.sin(nave.angulo) * velocidad * dt;
+        nave.y -= Math.cos(nave.angulo) * velocidad * dt;
+      }
+
+      const FPS = 12; // dibujos por segundo
+
+      // dibuja un ciclo fundiendo cada dibujo con el siguiente para que no salte
+      function ciclo(lista, tiempo, esHumo, fuerza = 1) {
+        const p = tiempo * FPS + 1e-6,
+          i = Math.floor(p) % lista.length,
+          t = p - Math.floor(p);
+        const siguiente = lista[(i + 1) % lista.length];
+        ctx.globalAlpha = fuerza * (esHumo ? Math.min(1, 2 * (1 - t)) : 1);
+        ctx.drawImage(lista[i], -CENTRO.x, -CENTRO.y);
+        ctx.globalAlpha = fuerza * (esHumo ? Math.min(1, 2 * t) : t);
+        ctx.drawImage(siguiente, -CENTRO.x, -CENTRO.y);
+        ctx.globalAlpha = 1;
+      }
+
+      // la noche: cuanto mas abajo, mas oscuro; el barco abre un hueco de luz en la sombra
+      const sombra = document.createElement("canvas");
+      const s = sombra.getContext("2d");
+
+      // coloca un contexto en las coordenadas del barco (proa hacia -y)
+      function enElBarco(c, escala) {
+        c.translate(nave.x, nave.y - scrollY);
+        c.rotate(nave.angulo);
+        c.scale(escala, escala);
+      }
+
+      // halo redondo alrededor del barco y foco hacia delante
+      function formaLuz(c, color, fuerza) {
+        const halo = c.createRadialGradient(0, 0, 100, 0, 0, 800);
+        halo.addColorStop(0, `rgba(${color},${fuerza})`);
+    halo.addColorStop(0.5, `rgba(${color},${fuerza * 0.35})`);
+        halo.addColorStop(1, `rgba(${color},0)`);
+        c.fillStyle = halo;
+        c.beginPath();
+        c.arc(0, 0, 800, 0, 2 * Math.PI);
+        c.fill();
+
+        const foco = c.createRadialGradient(0, -330, 0, 0, -330, 1700);
+        foco.addColorStop(0, `rgba(${color},${fuerza})`);
+    foco.addColorStop(0.5, `rgba(${color},${fuerza * 0.3})`);
+        foco.addColorStop(1, `rgba(${color},0)`);
+        c.fillStyle = foco;
+    c.filter = "blur(11px)"; // sin bordes duros
+        c.beginPath();
+        c.moveTo(0, -330);
+        c.arc(0, -330, 1700, -Math.PI / 2 - 0.4, -Math.PI / 2 + 0.4);
+        c.closePath();
+        c.fill();
+        c.filter = "none";
+      }
+
+      const LUZ = { x: -900, y: -2150, ancho: 1800, alto: 3100, res: 0.15 };
+      function crearLuz(color) {
+        const c = document.createElement("canvas");
+        c.width = LUZ.ancho * LUZ.res;
+        c.height = LUZ.alto * LUZ.res;
+        const g = c.getContext("2d");
+        g.scale(LUZ.res, LUZ.res);
+        g.translate(-LUZ.x, -LUZ.y);
+        formaLuz(g, color, 1);
+        return c;
+      }
+      const luzHueco = crearLuz("0,0,0"),
+        luzCalida = crearLuz("255,205,130");
+      const ponerLuz = (c, luz) =>
+        c.drawImage(luz, LUZ.x, LUZ.y, LUZ.ancho, LUZ.alto);
+
+      function noche(escala) {
+        const maximo = document.documentElement.scrollHeight - innerHeight;
+        const k = maximo > 0 ? Math.min(1, Math.max(0, scrollY / maximo)) : 0;
+        if (k === 0) return;
+        const d = window.devicePixelRatio || 1;
+        if (sombra.width !== lienzo.width || sombra.height !== lienzo.height) {
+          sombra.width = lienzo.width;
+          sombra.height = lienzo.height;
+        }
+        s.setTransform(d, 0, 0, d, 0, 0);
+        s.globalCompositeOperation = "source-over";
+        s.clearRect(0, 0, innerWidth, innerHeight);
+        s.fillStyle = `rgba(2,8,28,${0.88 * k})`;
+        s.fillRect(0, 0, innerWidth, innerHeight);
+        s.globalCompositeOperation = "destination-out";
+        s.save();
+        enElBarco(s, escala);
+        s.globalAlpha = 0.55;
+        ponerLuz(s, luzHueco);
+        s.restore();
+        ctx.drawImage(sombra, 0, 0, innerWidth, innerHeight);
+
+        // tono calido de la luz y la bombilla en la proa
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        enElBarco(ctx, escala);
+        ctx.globalAlpha = 0.07 * k;
+        ponerLuz(ctx, luzCalida);
+        ctx.globalAlpha = 1;
+        const farol = ctx.createRadialGradient(0, -330, 0, 0, -330, 80);
+        farol.addColorStop(0, `rgba(255,240,200,${0.45 * k})`);
+        farol.addColorStop(1, "rgba(255,200,90,0)");
+        ctx.fillStyle = farol;
+        ctx.beginPath();
+        ctx.arc(0, -330, 80, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // los personajes, en el orden en que aparecen al bajar
+      const personajes = [
+        "senor_cangrejo",
+        "cthulhu",
+        "sirena_chula",
+        "el_super",
+        "rey_centolla",
+        "los_ahorros",
+        "compi_de_trabajo",
+      ].map((n) =>
+        Object.assign(new Image(), { src: `personajes/${n}.png` }),
+      );
+
+
+      // uno por pantalla, alternando izquierda y derecha
+
+      // los personajes estan escondidos bajo el mar: solo se ven por los huecos
+      function dibujarPersonajes(t, primera, ultima) {
+        const huecos = new Path2D();
+        for (let f = primera; f <= ultima; f++) {
+          for (let c = -1; c <= innerWidth / LADO + 1; c++) {
+            const caida = caidos.get(`${c},${f}`);
+            if (caida && t > caida.t)
+              huecos.rect(c * LADO, f * LADO - scrollY, LADO, LADO);
+          }
+        }
+        const ancho = Math.min(innerWidth * 0.55, innerHeight * 0.75);
+        const alto = (ancho * 875) / 860;
+        mar.save();
+        mar.clip(huecos);
+        personajes.forEach((img, i) => {
+          const x = innerWidth * (i % 2 ? 0.7 : 0.3);
+          const y = innerHeight * (i + 1.5) - scrollY; // centro en pantalla
+          const arriba = y - alto / 2;
+          if (arriba > innerHeight || y + alto / 2 < 0) return;
+          mar.drawImage(img, x - ancho / 2, arriba, ancho, alto);
+        });
+        mar.restore();
+      }
+
+      // la ruta: puntos por donde ha pasado la popa, no se borran
+      const ruta = [];
+      const trazo = new Path2D();
+
+      function guardarRuta(escala) {
+        const x = nave.x - Math.sin(nave.angulo) * 380 * escala;
+        const y = nave.y + Math.cos(nave.angulo) * 380 * escala;
+        const ultimo = ruta[ruta.length - 1];
+        if (!ultimo || Math.hypot(x - ultimo.x, y - ultimo.y) > 6)
+          {
+          ruta.push({ x, y });
+          trazo.lineTo(x, y);
+        }
+      }
+
+      function dibujarRuta() {
+        if (ruta.length < 2) return;
+        ctx.save();
+        ctx.strokeStyle = "rgba(242, 230, 216, 0.85)";
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.setLineDash([12, 14]); // largo de la raya y del hueco
+        ctx.translate(0, -scrollY);
+        ctx.stroke(trazo);
+        ctx.restore();
+      }
+
+      // perturbaciones: olitas que nacen al pasar, se abren hacia los lados y se apagan
+      const olas = [];
+      const VIDA = 2.5; // segundos que dura cada ola
+      let ultimaOla = null;
+
+      function crearOlas(escala, t) {
+        if (!ultimaOla) ultimaOla = { x: nave.x, y: nave.y };
+        if (Math.hypot(nave.x - ultimaOla.x, nave.y - ultimaOla.y) < 14) return;
+        ultimaOla = { x: nave.x, y: nave.y };
+        olas.push({ x: nave.x, y: nave.y, angulo: nave.angulo, escala, t });
+      }
+
+      function dibujarOlas(t) {
+        while (olas.length && t - olas[0].t > VIDA) olas.shift();
+        ctx.save();
+        ctx.lineCap = "round";
+        olas.forEach((o) => {
+          const edad = (t - o.t) / VIDA; // de 0 a 1
+          const apertura = o.escala * (130 + 420 * edad);
+          const largo = o.escala * (70 + 90 * edad);
+          ctx.save();
+          ctx.translate(o.x, o.y - scrollY);
+          ctx.rotate(o.angulo);
+          ctx.strokeStyle = `rgba(190, 225, 255, ${0.3 * (1 - edad) ** 1.5})`;
+          ctx.lineWidth = 0.5 + 1.5 * (1 - edad);
+          [-1, 1].forEach((lado) => {
+            const x = lado * apertura;
+            ctx.beginPath();
+            ctx.moveTo(x - lado * largo * 0.4, -largo / 2);
+            ctx.quadraticCurveTo(
+              x + lado * largo * 0.3,
+              0,
+              x + lado * largo * 0.2,
+              largo / 2,
+            );
+            ctx.stroke();
+          });
+          ctx.restore();
+        });
+        ctx.restore();
+      }
+
+      // el mar: una cuadricula de cuadrados que sube, baja y cambia de tono con las olas
+      const fondo = document.getElementById("fondo");
+      const mar = fondo.getContext("2d");
+      const LADO = 34; // tamano de cada cuadrado
+
+      // el codigo de esta misma pagina, escrito sobre el mar
+      const FILAS = 40; // filas de cuadrados antes de que el texto se repita
+      const codigo = document.documentElement.outerHTML
+        .replace(/url\("data:[^"]*"\)/g, "url(...)") // los dibujos en linea no se leen
+        .replace(/\s+/g, " ");
+      let letras = null; // el texto azul ya dibujado
+
+      function escribirCodigo(color, d) {
+        const hoja = document.createElement("canvas");
+        const ancho = innerWidth + LADO * 2,
+          alto = FILAS * LADO;
+        hoja.width = ancho * d;
+        hoja.height = alto * d;
+        const g = hoja.getContext("2d");
+        g.scale(d, d);
+        g.font = "13px Consolas, monospace";
+        g.textBaseline = "middle";
+        g.fillStyle = color;
+        const caben = Math.ceil(ancho / g.measureText("m").width);
+        for (let i = 0; i < alto / 17; i++) {
+          const desde = (i * caben) % codigo.length;
+          g.fillText((codigo + codigo).slice(desde, desde + caben), 0, i * 17 + 8.5);
+        }
+        return hoja;
+      }
+
+      // el codigo solo se ve en los huecos: donde el barco ya ha tirado el cuadrado
+      function dibujarCodigo(t, primera, ultima, d) {
+        if (!letras || letras.ancho !== innerWidth || letras.d !== d)
+          letras = {
+            ancho: innerWidth,
+            d,
+            azul: escribirCodigo("#2fc6ff", d),
+          };
+        for (let f = primera; f <= ultima; f++) {
+          const fila = ((f % FILAS) + FILAS) % FILAS;
+          for (let c = 0; c <= innerWidth / LADO; c++) {
+            const caida = caidos.get(`${c},${f}`);
+            if (!caida || t <= caida.t) continue; // el mar sin tocar es solo azul
+            mar.drawImage(
+              letras.azul,
+              c * LADO * d, fila * LADO * d, LADO * d, LADO * d,
+              c * LADO, f * LADO - scrollY, LADO, LADO,
+            );
+          }
+        }
+      }
+
+      function dibujarMar(t) {
+        const d = window.devicePixelRatio || 1;
+        const w = Math.round(innerWidth * d),
+          h = Math.round(innerHeight * d);
+        if (fondo.width !== w || fondo.height !== h) {
+          fondo.width = w;
+          fondo.height = h;
+          fondo.style.width = innerWidth + "px";
+          fondo.style.height = innerHeight + "px";
+        }
+        mar.setTransform(d, 0, 0, d, 0, 0);
+        mar.fillStyle = "#328bdd";
+        mar.fillRect(0, 0, innerWidth, innerHeight);
+        const primera = Math.floor(scrollY / LADO) - 1; // los cuadrados bajan con la web
+        const ultima = Math.ceil((scrollY + innerHeight) / LADO) + 1;
+        const cayendo = []; // se pintan al final para que pasen por delante del resto
+        for (let f = primera; f <= ultima; f++) {
+          for (let c = -1; c <= innerWidth / LADO + 1; c++) {
+            // dos olas cruzadas: van de -1 a 1
+            const ola =
+              0.6 * Math.sin(c * 0.45 + f * 0.3 - t * 1.1) +
+              0.4 * Math.sin(c * -0.2 + f * 0.55 - t * 0.7);
+            const color = `hsl(209, 71%, ${53 + 4 * ola}%)`;
+            const x = c * LADO + 3 * Math.sin(f * 0.5 + t * 0.8) + 1,
+              y = f * LADO - scrollY + 5 * ola + 1;
+            const clave = `${c},${f}`;
+            const caida = caidos.get(clave);
+            if (caida && t > caida.t) {
+              // ya se ha caido: queda el hueco oscuro para siempre
+              mar.fillStyle = "#0a2a4d";
+              mar.fillRect(c * LADO, f * LADO - scrollY, LADO, LADO);
+              if (t - caida.t < CAE)
+                cayendo.push({ x, y, color, edad: t - caida.t, giro: caida.giro });
+              continue;
+            }
+            mar.fillStyle = color;
+            mar.fillRect(x, y, LADO - 2, LADO - 2);
+          }
+        }
+        dibujarCodigo(t, primera, ultima, d);
+        dibujarPersonajes(t, primera, ultima); // los cuadros que caen pasan por delante
+        cayendo.forEach((q) => {
+          const p = q.edad / CAE; // de 0 a 1
+          const lado = (LADO - 2) * (1 - 0.7 * p);
+          mar.save();
+          mar.translate(x0(q), q.y + LADO / 2 + 170 * p * p); // cada vez mas deprisa
+          mar.rotate(q.giro * p);
+          mar.globalAlpha = 1 - p * p;
+          mar.fillStyle = q.color;
+          mar.fillRect(-lado / 2, -lado / 2, lado, lado);
+          mar.restore();
+        });
+      }
+      const x0 = (q) => q.x + LADO / 2; // centro del cuadrado
+
+      // los cuadrados que el barco tira a su paso
+      const caidos = new Map();
+      const CAE = 1.3; // segundos que tarda en caer
+
+      function tirarCuadrados(t) {
+        if (velocidad < 8) return; // solo mientras navega
+        const radio = 75;
+        for (
+          let f = Math.floor((nave.y - radio) / LADO);
+          f <= Math.floor((nave.y + radio) / LADO);
+          f++
+        ) {
+          for (
+            let c = Math.floor((nave.x - radio) / LADO);
+            c <= Math.floor((nave.x + radio) / LADO);
+            c++
+          ) {
+            const clave = `${c},${f}`;
+            const lejos = Math.hypot(
+              (c + 0.5) * LADO - nave.x,
+              (f + 0.5) * LADO - nave.y,
+            );
+            if (lejos > radio || caidos.has(clave)) continue;
+            // cada uno con un pequeno retraso y un giro distinto
+            caidos.set(clave, {
+              t: t + Math.random() * 0.35,
+              giro: (Math.random() - 0.5) * 5,
+            });
+          }
+        }
+      }
+
+      function pintar(ahora) {
+        const dt = antes === null ? 0 : Math.min(0.05, (ahora - antes) / 1000);
+        mover(dt);
+        if (navegando) reloj += dt;
+        estela += ((navegando ? 1 : 0) - estela) * Math.min(1, 5 * dt);
+        antes = ahora;
+        tirarCuadrados(ahora / 1000);
+        dibujarMar(ahora / 1000);
+        ctx.clearRect(0, 0, innerWidth, innerHeight);
+        const escala = Math.min(innerWidth, innerHeight) / 3000; // mas grande el numero, mas pequeno el barco
+        crearOlas(escala, ahora / 1000);
+        dibujarOlas(ahora / 1000); // al fondo del todo
+        guardarRuta(escala);
+        dibujarRuta(); // debajo de los personajes y del barco
+        ctx.save();
+        ctx.imageSmoothingQuality = "high";
+        ctx.translate(nave.x, nave.y - scrollY); // el barco esta en la web, no pegado a la pantalla
+        ctx.rotate(nave.angulo);
+        ctx.scale(escala, escala);
+        if (estela > 0.01) ciclo(navega, reloj, true, estela);
+        ctx.drawImage(barco, -CENTRO.x, -CENTRO.y);
+        ciclo(humo, ahora / 1000, true); // el humo no se para nunca
+        ctx.restore();
+        noche(escala);
+        requestAnimationFrame(pintar);
+      }
+
+      ajustar();
+      // empieza cuando todos los dibujos estan cargados, para que no parpadee
+      Promise.allSettled(
+        [...navega, ...humo, barco, ...personajes].map((c) => c.decode()),
+      ).then(() => requestAnimationFrame(pintar));
+    </script>
+  </body>
+</html>

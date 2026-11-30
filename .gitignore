@@ -1,0 +1,10 @@
+# solo se sube lo que necesita la web del barco
+*
+!.gitignore
+!barco.html
+!capas_barco/
+!capas_barco/barco0.png
+!capas_barco/humo*.png
+!capas_barco/navega*.png
+!personajes/
+!personajes/*.png
