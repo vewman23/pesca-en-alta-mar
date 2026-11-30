@@ -2,6 +2,7 @@
 *
 !.gitignore
 !barco.html
+!index.html
 !capas_barco/
 !capas_barco/barco0.png
 !capas_barco/humo*.png
