@@ -20,9 +20,30 @@
         inset: 0;
         display: block;
       }
+      #amigos {
+        position: fixed;
+        top: 14px;
+        right: 18px;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        pointer-events: none;
+        opacity: 0;
+        animation: aparece 2.5s ease 0.4s forwards;
+        font-family: "Henny Penny", cursive;
+        color: #f2e6d8;
+        text-shadow: 0 2px 6px rgba(5, 25, 50, 0.7);
+      }
+      #amigos img { height: 90px; filter: drop-shadow(0 2px 5px rgba(5, 25, 50, 0.5)); }
+      #amigos span { font-size: 28px; line-height: 1; }
+      #amigos b { font-size: 40px; font-weight: normal; display: inline-block; }
+      #amigos b.sube { animation: salta 0.5s ease; }
+      @keyframes aparece { to { opacity: 1; } }
+      @keyframes salta { 40% { transform: scale(1.5); color: #ffe14d; } }
       /* altura de la web: el scroll solo sirve para subir y bajar */
       #recorrido {
-        height: 800vh; /* portada + una pantalla por personaje */
+        height: 1200vh; /* portada + una pantalla por personaje */
       }
       h1 {
         position: absolute;
@@ -109,6 +130,7 @@
     ></canvas>
     <h1>PESCA EN<br />ALTA MAR</h1>
     <div id="recorrido"></div>
+    <div id="amigos"><img src="img/amigos.png" alt="" /><span>Amigos<br /><b id="cuenta">0</b> / 11</span></div>
     <script>
       const CENTRO = { x: 450, y: 465 }; // centro del barco dentro de la capa
       const lienzo = document.getElementById("mar");
@@ -286,6 +308,10 @@
         "rey_centolla",
         "los_ahorros",
         "compi_de_trabajo",
+        "primillo_curioso",
+        "gambino",
+        "pepito",
+        "vecino_lejano",
       ].map((n) =>
         Object.assign(new Image(), { src: `personajes/${n}.png` }),
       );
@@ -315,6 +341,153 @@
           mar.drawImage(img, x - ancho / 2, arriba, ancho, alto);
         });
         mar.restore();
+      }
+
+
+      // cuando el barco pasa por encima de un personaje, aparece una version pequena
+      // con un halo amarillo y luego se desvanece
+      const DURA = 2.6; // segundos
+      const brillos = personajes.map(() => ({ hecho: false, t0: -99 }));
+      let encontrados = 0;
+
+      function dibujarBrillos(t) {
+        const ancho = Math.min(innerWidth * 0.55, innerHeight * 0.75);
+        const alto = (ancho * 875) / 860;
+        personajes.forEach((img, i) => {
+          const cx = innerWidth * (i % 2 ? 0.7 : 0.3);
+          const cy = innerHeight * (i + 1.5);
+          const b = brillos[i];
+          const encima = Math.hypot(nave.x - cx, nave.y - cy) < ancho * 0.32;
+          if (encima && !b.hecho) { // solo la primera vez
+            b.hecho = true;
+            b.t0 = t;
+            const n = document.getElementById("cuenta");
+            n.textContent = ++encontrados;
+            n.classList.remove("sube");
+            void n.offsetWidth;
+            n.classList.add("sube");
+          }
+          const k = (t - b.t0) / DURA;
+          if (k < 0 || k > 1) return;
+          const sube = k * 40;
+          const alfa = Math.min(1, k / 0.15) * (1 - Math.max(0, (k - 0.55) / 0.45));
+          const escala = 0.3 * (0.6 + 0.4 * Math.min(1, k / 0.2));
+          const w = ancho * escala, h = alto * escala;
+          const x = cx, y = cy - scrollY - sube;
+          ctx.save();
+          ctx.globalAlpha = alfa;
+          const halo = ctx.createRadialGradient(x, y, 0, x, y, w * 0.95);
+          halo.addColorStop(0, "rgba(255,226,80,0.85)");
+          halo.addColorStop(0.55, "rgba(255,210,50,0.4)");
+          halo.addColorStop(1, "rgba(255,200,40,0)");
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(x, y, w * 0.95, 0, 2 * Math.PI);
+          ctx.fill();
+          ctx.shadowColor = "#ffe14d";
+          ctx.shadowBlur = 22;
+          ctx.drawImage(img, x - w / 2, y - h / 2, w, h);
+          ctx.restore();
+        });
+      }
+
+
+      // al conseguir a los 11: todos aparecen en pantalla, se hacen pequenos
+      // y desde entonces siguen al barco en fila, con su halo
+      const final = { t0: null, listo: false, antes: 0 };
+      const segui = personajes.map(() => ({ x: 0, y: 0 }));
+      const ESCALA_SEGUIDOR = 0.13;
+      const SEPARA = 58;
+
+      function conHalo(img, x, y, w, h, alfa) {
+        ctx.save();
+        ctx.globalAlpha = alfa;
+        const halo = ctx.createRadialGradient(x, y, 0, x, y, w * 0.95);
+        halo.addColorStop(0, "rgba(255,226,80,0.8)");
+        halo.addColorStop(0.55, "rgba(255,210,50,0.38)");
+        halo.addColorStop(1, "rgba(255,200,40,0)");
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(x, y, w * 0.95, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.shadowColor = "#ffe14d";
+        ctx.shadowBlur = 18;
+        ctx.drawImage(img, x - w / 2, y - h / 2, w, h);
+        ctx.restore();
+      }
+
+      const suave = (k) => k * k * (3 - 2 * k);
+      const mezcla = (a, b, k) => a + (b - a) * k;
+
+      function dibujarFinal(t) {
+        if (final.t0 === null) {
+          if (encontrados < personajes.length) return;
+          final.t0 = t + 1.8; // deja terminar la ultima animacion
+          final.antes = t;
+        }
+        const dt = Math.min(0.05, t - final.antes);
+        final.antes = t;
+        const k = t - final.t0;
+        if (k < 0) return;
+        const grande = Math.min(innerWidth / 5.5, innerHeight * 0.3);
+        const pequeno = Math.min(innerWidth * 0.55, innerHeight * 0.75) * ESCALA_SEGUIDOR;
+        const filas = [4, 4, 3];
+        // la popa del barco: ahi se va colocando la fila
+        const popa = { x: -Math.sin(nave.angulo), y: Math.cos(nave.angulo) };
+        const ancla = (i) => ({
+          x: nave.x + popa.x * (90 + i * SEPARA),
+          y: nave.y + popa.y * (90 + i * SEPARA),
+        });
+
+        // oscurece la pantalla mientras los muestra
+        if (k < 4.8) {
+          const o = k < 1.2 ? k / 1.2 : k > 3.6 ? Math.max(0, 1 - (k - 3.6) / 1.2) : 1;
+          ctx.save();
+          ctx.fillStyle = `rgba(5,20,45,${0.55 * o})`;
+          ctx.fillRect(0, 0, innerWidth, innerHeight);
+          ctx.restore();
+        }
+
+        let n = 0;
+        filas.forEach((cuantas, fila) => {
+          for (let j = 0; j < cuantas; j++, n++) {
+            const i = n;
+            const img = personajes[i];
+            const px = innerWidth * ((j + 0.5 + (4 - cuantas) / 2) / 4);
+            const py = innerHeight * (0.2 + fila * 0.3);
+            const h0 = (grande * 875) / 860;
+            if (k < 3.6) {
+              // aparecen escalonados y se quedan
+              const e = suave(Math.min(1, Math.max(0, (k - i * 0.1) / 0.8)));
+              const w = grande * (0.5 + 0.5 * e);
+              conHalo(img, px, py, w, (w * 875) / 860, e);
+            } else if (k < 5.2) {
+              // se hacen pequenos y vuelan hacia su sitio detras del barco
+              const e = suave((k - 3.6) / 1.6);
+              const a = ancla(i);
+              const x = mezcla(px, a.x, e);
+              const y = mezcla(py, a.y - scrollY, e);
+              const w = mezcla(grande, pequeno, e);
+              conHalo(img, x, y, w, (w * 875) / 860, 1);
+              segui[i].x = a.x;
+              segui[i].y = a.y;
+            } else {
+              // siguen al barco: cada uno al de delante
+              const objetivo = i === 0 ? nave : segui[i - 1];
+              const sep = i === 0 ? 90 : SEPARA;
+              const s = segui[i];
+              const dx = objetivo.x - s.x, dy = objetivo.y - s.y;
+              const d = Math.hypot(dx, dy) || 1;
+              if (d > sep) {
+                const paso = (d - sep) * Math.min(1, 7 * dt);
+                s.x += (dx / d) * paso;
+                s.y += (dy / d) * paso;
+              }
+              const bota = Math.sin(t * 3 + i) * 3;
+              conHalo(img, s.x, s.y - scrollY + bota, pequeno, (pequeno * 875) / 860, 1);
+            }
+          }
+        });
       }
 
       // la ruta: puntos por donde ha pasado la popa, no se borran
@@ -551,6 +724,8 @@
         ciclo(humo, ahora / 1000, true); // el humo no se para nunca
         ctx.restore();
         noche(escala);
+        dibujarBrillos(ahora / 1000); // por encima de la noche: su brillo no se apaga
+        dibujarFinal(ahora / 1000);
         requestAnimationFrame(pintar);
       }
 
