@@ -120,6 +120,48 @@
       #fondo {
         z-index: -1;
       }
+      /* titulo de cada nivel y cuentamillas */
+      h1#zona {
+        position: fixed;
+        top: 12vh;
+        height: auto;
+        z-index: 4;
+        display: block;
+        font-size: min(8vw, 12vh);
+        background: none;
+        color: #f2e6d8;
+        text-shadow: 0 3px 14px rgba(5, 25, 50, 0.85);
+        animation: none;
+        opacity: 0;
+        transition: opacity 0.9s ease;
+      }
+      h1#zona.visible { opacity: 1; }
+      #millas {
+        position: fixed;
+        top: 18px;
+        left: 20px;
+        z-index: 5;
+        pointer-events: none;
+        font-family: "Henny Penny", cursive;
+        font-size: 24px;
+        color: #f2e6d8;
+        text-shadow: 0 2px 6px rgba(5, 25, 50, 0.8);
+      }
+      /* movil */
+      body {
+        -webkit-tap-highlight-color: transparent;
+        -webkit-user-select: none;
+        user-select: none;
+        overscroll-behavior: none;
+      }
+      @media (max-width: 700px), (max-height: 500px) {
+        #amigos { top: 8px; right: 8px; gap: 6px; }
+        #amigos img { height: 52px; }
+        #amigos span { font-size: 17px; }
+        #amigos b { font-size: 24px; }
+        #millas { top: 10px; left: 10px; max-width: 64vw; font-size: 13px; }
+        h1#zona { top: 90px; font-size: min(10vw, 12vh); }
+      }
     </style>
   </head>
   <body>
@@ -130,6 +172,8 @@
     ></canvas>
     <h1>PESCA EN<br />ALTA MAR</h1>
     <div id="recorrido"></div>
+    <h1 id="zona" aria-live="polite"></h1>
+    <div id="millas"></div>
     <div id="amigos"><img src="img/amigos.png" alt="" /><span>Amigos<br /><b id="cuenta">0</b> / 11</span></div>
     <script>
       const CENTRO = { x: 450, y: 465 }; // centro del barco dentro de la capa
@@ -151,7 +195,7 @@
         estela = 0; // 1 = se ve la estela azul, 0 = oculta
 
       function ajustar() {
-        const d = window.devicePixelRatio || 1;
+        const d = Math.min(2, window.devicePixelRatio || 1);
         lienzo.width = innerWidth * d;
         lienzo.height = innerHeight * d;
         lienzo.style.width = innerWidth + "px";
@@ -161,10 +205,11 @@
         nave.y = Math.min(nave.y, document.documentElement.scrollHeight);
       }
       addEventListener("resize", ajustar);
-      addEventListener(
-        "pointermove",
-        (e) => (cursor = { x: e.clientX, y: e.clientY }),
-      );
+      const apuntar = (e) => (cursor = { x: e.clientX, y: e.clientY });
+      addEventListener("pointermove", (e) => {
+        if (e.pointerType !== "touch") apuntar(e);
+      });
+      addEventListener("click", apuntar);
 
       // el barco gira hacia el cursor y avanza por donde apunta la proa, con inercia
       let velocidad = 0;
@@ -264,7 +309,7 @@
         const maximo = document.documentElement.scrollHeight - innerHeight;
         const k = maximo > 0 ? Math.min(1, Math.max(0, scrollY / maximo)) : 0;
         if (k === 0) return;
-        const d = window.devicePixelRatio || 1;
+        const d = Math.min(2, window.devicePixelRatio || 1);
         if (sombra.width !== lienzo.width || sombra.height !== lienzo.height) {
           sombra.width = lienzo.width;
           sombra.height = lienzo.height;
@@ -299,6 +344,15 @@
         ctx.restore();
       }
 
+      // una "pantalla" de la web: no cambia al esconderse la barra del movil
+      const pantalla = () =>
+        document.getElementById("recorrido").offsetHeight / 12;
+      const estrecho = () => innerWidth < 700;
+      const anchoPersonaje = () =>
+        Math.min(innerWidth * (estrecho() ? 0.75 : 0.55), pantalla() * 0.75);
+      const xPersonaje = (i) =>
+        innerWidth * (i % 2 ? (estrecho() ? 0.58 : 0.7) : estrecho() ? 0.42 : 0.3);
+
       // los personajes, en el orden en que aparecen al bajar
       const personajes = [
         "senor_cangrejo",
@@ -329,13 +383,13 @@
               huecos.rect(c * LADO, f * LADO - scrollY, LADO, LADO);
           }
         }
-        const ancho = Math.min(innerWidth * 0.55, innerHeight * 0.75);
+        const ancho = anchoPersonaje();
         const alto = (ancho * 875) / 860;
         mar.save();
         mar.clip(huecos);
         personajes.forEach((img, i) => {
-          const x = innerWidth * (i % 2 ? 0.7 : 0.3);
-          const y = innerHeight * (i + 1.5) - scrollY; // centro en pantalla
+          const x = xPersonaje(i);
+          const y = pantalla() * (i + 1.5) - scrollY; // centro en pantalla
           const arriba = y - alto / 2;
           if (arriba > innerHeight || y + alto / 2 < 0) return;
           mar.drawImage(img, x - ancho / 2, arriba, ancho, alto);
@@ -351,11 +405,11 @@
       let encontrados = 0;
 
       function dibujarBrillos(t) {
-        const ancho = Math.min(innerWidth * 0.55, innerHeight * 0.75);
+        const ancho = anchoPersonaje();
         const alto = (ancho * 875) / 860;
         personajes.forEach((img, i) => {
-          const cx = innerWidth * (i % 2 ? 0.7 : 0.3);
-          const cy = innerHeight * (i + 1.5);
+          const cx = xPersonaje(i);
+          const cy = pantalla() * (i + 1.5);
           const b = brillos[i];
           const encima = Math.hypot(nave.x - cx, nave.y - cy) < ancho * 0.32;
           if (encima && !b.hecho) { // solo la primera vez
@@ -429,9 +483,13 @@
         final.antes = t;
         const k = t - final.t0;
         if (k < 0) return;
-        const grande = Math.min(innerWidth / 5.5, innerHeight * 0.3);
-        const pequeno = Math.min(innerWidth * 0.55, innerHeight * 0.75) * ESCALA_SEGUIDOR;
-        const filas = [4, 4, 3];
+        const vertical = innerWidth < innerHeight;
+        const grande = vertical
+          ? Math.min(innerWidth / 3.2, innerHeight * 0.17)
+          : Math.min(innerWidth / 5.5, innerHeight * 0.3);
+        const pequeno = Math.max(48, anchoPersonaje() * ESCALA_SEGUIDOR);
+        const filas = vertical ? [3, 3, 3, 2] : [4, 4, 3];
+        const columnas = filas[0];
         // la popa del barco: ahi se va colocando la fila
         const popa = { x: -Math.sin(nave.angulo), y: Math.cos(nave.angulo) };
         const ancla = (i) => ({
@@ -453,8 +511,8 @@
           for (let j = 0; j < cuantas; j++, n++) {
             const i = n;
             const img = personajes[i];
-            const px = innerWidth * ((j + 0.5 + (4 - cuantas) / 2) / 4);
-            const py = innerHeight * (0.2 + fila * 0.3);
+            const px = innerWidth * ((j + 0.5 + (columnas - cuantas) / 2) / columnas);
+            const py = innerHeight * (vertical ? 0.22 + fila * 0.2 : 0.2 + fila * 0.3);
             const h0 = (grande * 875) / 860;
             if (k < 3.6) {
               // aparecen escalonados y se quedan
@@ -488,6 +546,180 @@
             }
           }
         });
+      }
+
+      // el tiempo cambia al bajar: despejado, llovizna, lluvia fuerte y al final nieve
+      const GOTAS = 420, COPOS = 300;
+      const azar = (n) => {
+        const v = Math.sin(n * 127.1) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const tramo = (v, a, b) => Math.min(1, Math.max(0, (v - a) / (b - a)));
+      const vuelta = (v, m) => ((v % m) + m) % m;
+
+      // niebla sutil: bancos blandos que pasan despacio
+      const banco = document.createElement("canvas");
+      banco.width = banco.height = 256;
+      {
+        const g = banco.getContext("2d");
+        const d = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+        d.addColorStop(0, "rgba(220,232,245,1)");
+        d.addColorStop(0.5, "rgba(220,232,245,0.5)");
+        d.addColorStop(1, "rgba(220,232,245,0)");
+        g.fillStyle = d;
+        g.fillRect(0, 0, 256, 256);
+      }
+
+      function niebla(t, fuerza) {
+        if (fuerza <= 0) return;
+        const ancho = innerWidth * 0.8,
+          alto = innerHeight * 0.45;
+        const W = innerWidth + ancho,
+          H = innerHeight + alto;
+        ctx.save();
+        for (let i = 0; i < 9; i++) {
+          const sentido = i % 2 ? 1 : -1;
+          const x =
+            vuelta(azar(i + 21) * W + sentido * t * (8 + azar(i + 22) * 14), W) -
+            ancho;
+          const y = vuelta(azar(i + 23) * H - scrollY * 0.3, H) - alto;
+          ctx.globalAlpha =
+            fuerza * (0.13 + 0.05 * Math.sin(t * 0.3 + i * 2));
+          ctx.drawImage(banco, x, y, ancho, alto);
+        }
+        ctx.restore();
+      }
+
+      function clima(t) {
+        const densidad = Math.min(1, Math.max(0.35, (innerWidth * innerHeight) / 1e6));
+        const maximo = document.documentElement.scrollHeight - innerHeight;
+        const p = maximo > 0 ? scrollY / maximo : 0;
+        const lluvia = tramo(p, 0.08, 0.45) * (1 - tramo(p, 0.58, 0.75));
+        const nieve = tramo(p, 0.58, 0.85);
+        niebla(t, tramo(p, 0.04, 0.25)); // aparece al dejar la portada
+        const W = innerWidth + 200, H = innerHeight + 40;
+        ctx.save();
+        if (lluvia > 0) {
+          // cielo encapotado y gotas inclinadas
+          ctx.fillStyle = `rgba(40,55,75,${0.22 * lluvia})`;
+          ctx.fillRect(0, 0, innerWidth, innerHeight);
+          ctx.strokeStyle = "rgba(200,225,255,0.55)";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          for (let i = 0; i < GOTAS * lluvia * densidad; i++) {
+            const largo = 10 + azar(i + 3) * 14;
+            const caida = 650 + azar(i + 5) * 450;
+            const y = vuelta(azar(i + 1) * H + t * caida, H) - 20;
+            const x = vuelta(azar(i + 2) * W - t * caida * 0.18, W) - 100;
+            ctx.moveTo(x, y);
+            ctx.lineTo(x - largo * 0.18, y + largo);
+          }
+          ctx.stroke();
+        }
+        if (nieve > 0) {
+          // copos lentos que se balancean
+          ctx.fillStyle = "rgba(255,255,255,0.85)";
+          ctx.beginPath();
+          for (let i = 0; i < COPOS * nieve * densidad; i++) {
+            const r = 1.2 + azar(i + 13) * 2.8;
+            const caida = 25 + r * 14;
+            const y = vuelta(azar(i + 11) * H + t * caida, H) - 20;
+            const x =
+              vuelta(azar(i + 12) * W + Math.sin(t * 0.9 + i) * 22, W) - 100;
+            ctx.moveTo(x + r, y);
+            ctx.arc(x, y, r, 0, 2 * Math.PI);
+          }
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // la web son 10.000 millas nauticas de arriba abajo, repartidas en tres niveles
+      const MILLAS = 10000;
+      const ZONAS = ["Zona intermareal", "Zona ner\u00edtica", "Zona oce\u00e1nica"];
+      const rotulo = document.getElementById("zona");
+      const cuentamillas = document.getElementById("millas");
+      let nivel = 0; // 0 = portada
+      let ocultar = 0;
+
+      const hondo = () => document.documentElement.scrollHeight;
+
+      function mirarZona() {
+        const parte = Math.min(1, Math.max(0, nave.y / hondo()));
+        const millas = Math.round(parte * MILLAS);
+        const ahora =
+          nave.y < innerHeight * 0.9 ? 0 : Math.min(3, Math.floor(parte * 3) + 1);
+        cuentamillas.textContent =
+          (ahora ? `Nivel ${ahora} \u00b7 ` : "") +
+          `${millas.toLocaleString("es-ES", { useGrouping: "always" })} millas n\u00e1uticas`;
+        if (ahora === nivel) return;
+        nivel = ahora;
+        clearTimeout(ocultar);
+        if (!nivel) return rotulo.classList.remove("visible");
+        rotulo.textContent = ZONAS[nivel - 1];
+        rotulo.classList.add("visible");
+        ocultar = setTimeout(() => rotulo.classList.remove("visible"), 3500);
+      }
+
+      // linea que marca el limite entre un nivel y el siguiente
+      function dibujarLimites() {
+        ctx.save();
+        ctx.strokeStyle = ctx.fillStyle = "rgba(242,230,216,0.75)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 10]);
+        ctx.font = '18px "Henny Penny", cursive';
+        for (let n = 1; n < 3; n++) {
+          const y = (hondo() * n) / 3 - scrollY;
+          if (y < -30 || y > innerHeight + 30) continue;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(innerWidth, y);
+          ctx.stroke();
+          const m = Math.round((MILLAS * n) / 3).toLocaleString("es-ES", {
+            useGrouping: "always",
+          });
+          ctx.fillText(`Nivel ${n + 1} \u00b7 ${m} millas`, 20, y - 10);
+        }
+        ctx.restore();
+      }
+      // radar: un pulso blanco sale del barco y marca con una mancha
+      // blanca los personajes cercanos que aun no se han encontrado
+      const PULSO = 2.2; // segundos entre pulsos
+
+      function radar(t) {
+        const alcance = Math.max(240, Math.min(innerWidth, innerHeight) * 0.55);
+        const fase = (t % PULSO) / PULSO;
+        const radio = alcance * fase;
+        const x = nave.x,
+          y = nave.y - scrollY;
+        ctx.save();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.6 * (1 - fase);
+        ctx.beginPath();
+        ctx.arc(x, y, radio, 0, 2 * Math.PI);
+        ctx.stroke();
+        personajes.forEach((img, i) => {
+          if (brillos[i].hecho) return;
+          const px = xPersonaje(i),
+            py = pantalla() * (i + 1.5);
+          const d = Math.hypot(px - nave.x, py - nave.y);
+          if (d > alcance) return;
+          // se enciende cuando le llega el pulso y se va apagando
+          const desde = (((fase - d / alcance) % 1) + 1) % 1;
+          const r = 34;
+          const cy = py - scrollY;
+          const mancha = ctx.createRadialGradient(px, cy, 0, px, cy, r);
+          mancha.addColorStop(0, "rgba(255,255,255,0.55)");
+          mancha.addColorStop(0.45, "rgba(255,255,255,0.28)");
+          mancha.addColorStop(1, "rgba(255,255,255,0)");
+          ctx.globalAlpha = 0.2 + 0.6 * (1 - desde);
+          ctx.fillStyle = mancha;
+          ctx.beginPath();
+          ctx.arc(px, cy, r, 0, 2 * Math.PI);
+          ctx.fill();
+        });
+        ctx.restore();
       }
 
       // la ruta: puntos por donde ha pasado la popa, no se borran
@@ -614,7 +846,7 @@
       }
 
       function dibujarMar(t) {
-        const d = window.devicePixelRatio || 1;
+        const d = Math.min(2, window.devicePixelRatio || 1);
         const w = Math.round(innerWidth * d),
           h = Math.round(innerHeight * d);
         if (fondo.width !== w || fondo.height !== h) {
@@ -709,11 +941,13 @@
         tirarCuadrados(ahora / 1000);
         dibujarMar(ahora / 1000);
         ctx.clearRect(0, 0, innerWidth, innerHeight);
-        const escala = Math.min(innerWidth, innerHeight) / 3000; // mas grande el numero, mas pequeno el barco
+        const escala = Math.min(innerWidth, innerHeight) / (estrecho() ? 2200 : 3000); // mas grande el numero, mas pequeno el barco
         crearOlas(escala, ahora / 1000);
         dibujarOlas(ahora / 1000); // al fondo del todo
         guardarRuta(escala);
         dibujarRuta(); // debajo de los personajes y del barco
+        dibujarLimites();
+        mirarZona();
         ctx.save();
         ctx.imageSmoothingQuality = "high";
         ctx.translate(nave.x, nave.y - scrollY); // el barco esta en la web, no pegado a la pantalla
@@ -724,6 +958,8 @@
         ciclo(humo, ahora / 1000, true); // el humo no se para nunca
         ctx.restore();
         noche(escala);
+        clima(ahora / 1000);
+        radar(ahora / 1000);
         dibujarBrillos(ahora / 1000); // por encima de la noche: su brillo no se apaga
         dibujarFinal(ahora / 1000);
         requestAnimationFrame(pintar);
