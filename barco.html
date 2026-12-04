@@ -162,6 +162,16 @@
         #millas { top: 10px; left: 10px; max-width: 64vw; font-size: 13px; }
         h1#zona { top: 90px; font-size: min(10vw, 12vh); }
       }
+      /* iphone: que Safari no agrande la letra ni se pueda mover de lado */
+      html {
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+        overflow-x: hidden;
+      }
+      @media (max-width: 700px) {
+        h1 { font-size: min(11.5vw, 20vh); }
+        h1#zona { font-size: min(9vw, 11vh); white-space: normal; padding: 0 6vw; }
+      }
     </style>
   </head>
   <body>
@@ -657,6 +667,7 @@
         clearTimeout(ocultar);
         if (!nivel) return rotulo.classList.remove("visible");
         rotulo.textContent = ZONAS[nivel - 1];
+        encajarTitulo(rotulo);
         rotulo.classList.add("visible");
         ocultar = setTimeout(() => rotulo.classList.remove("visible"), 3500);
       }
@@ -722,6 +733,29 @@
         ctx.restore();
       }
 
+      // si un titulo no cabe a lo ancho (cada movil pinta la letra a su manera),
+      // se mide y se reduce hasta que quepa
+      function encajarTitulo(h) {
+        h.style.fontSize = "";
+        const rango = document.createRange();
+        rango.selectNodeContents(h);
+        const cajas = [...rango.getClientRects()];
+        if (!cajas.length) return;
+        const ancho =
+          Math.max(...cajas.map((c) => c.right)) -
+          Math.min(...cajas.map((c) => c.left));
+        // el margen deja sitio a los rabitos de las letras
+        const hueco = document.documentElement.clientWidth * 0.84;
+        if (ancho > hueco) {
+          const px = parseFloat(getComputedStyle(h).fontSize);
+          h.style.fontSize = (px * hueco) / ancho + "px";
+        }
+      }
+      const encajarTitulos = () =>
+        document.querySelectorAll("h1").forEach(encajarTitulo);
+      addEventListener("resize", encajarTitulos);
+      document.fonts.addEventListener("loadingdone", encajarTitulos);
+      document.fonts.ready.then(encajarTitulos);
       // la ruta: puntos por donde ha pasado la popa, no se borran
       const ruta = [];
       const trazo = new Path2D();
